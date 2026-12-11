@@ -181,7 +181,40 @@ export const api = {
   comfyFree: () => http.post('/api/comfy/free').then((r) => r.data),
   comfyInterrupt: () => http.post('/api/comfy/interrupt').then((r) => r.data),
   images: (limit = 60) =>
-    http.get('/api/images', { params: { limit } }).then((r) => r.data.images as ImageRecord[])
+    http.get('/api/images', { params: { limit } }).then((r) => r.data.images as ImageRecord[]),
+
+  videos: (limit = 40) =>
+    http.get('/api/videos', { params: { limit } }).then((r) => r.data as { videos: VideoRecord[]; presets: any; sizes: any }),
+  videoGenerate: (payload: {
+    prompt: string;
+    negative?: string;
+    preset?: string;
+    ratio?: string;
+    seconds?: number;
+    seed?: number;
+    steps?: number;
+    title?: string;
+  }) => http.post('/api/comfy/video', payload).then((r) => r.data as VideoRecord)
 };
+
+export interface VideoRecord {
+  id: string;
+  name: string;
+  url: string;
+  path: string;
+  width: number;
+  height: number;
+  fps: number;
+  frames: number;
+  seconds: number;
+  preset: string;
+  prompt: string;
+  seed: number;
+  steps: number;
+  elapsed: number;
+  bytes: number;
+  contention?: number;
+  projectTitle?: string;
+}
 
 export default api;

@@ -51,16 +51,21 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
   const [exportMsg, setExportMsg] = useState('');
   const [comfy, setComfy] = useState<ComfyStatus | null>(null);
   const [gallery, setGallery] = useState<any[]>([]);
+  const [renderVideo, setRenderVideo] = useState(false);
+  const [videoSeconds, setVideoSeconds] = useState(3);
+  const [videos, setVideos] = useState<any[]>([]);
   const pollRef = useRef<number | null>(null);
 
   const load = async () => {
     try {
-      const [list, imgs] = await Promise.all([
+      const [list, imgs, vids] = await Promise.all([
         api.contents(),
-        isVisual ? api.images(24).catch(() => []) : Promise.resolve([])
+        isVisual ? api.images(24).catch(() => []) : Promise.resolve([]),
+        type === 'video' ? api.videos(12).then((r) => r.videos).catch(() => []) : Promise.resolve([])
       ]);
       setContents(list);
       if (isVisual) setGallery(imgs as any[]);
+      if (type === 'video') setVideos(vids as any[]);
       return list;
     } catch (e: any) {
       setErr(e.message);
@@ -91,7 +96,7 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
   /** 出图链路比纯文案长，按要求轮询到成品出现 */
   const startPolling = (baseline: number, timeoutSec: number) => {
     const started = Date.now();
-    const block = preset === 'flux' ? 600 : 180;
+    const block = renderVideo ? 2400 : preset === 'flux' ? 600 : 180;
     const limit = Math.max(timeoutSec, block);
     if (pollRef.current) window.clearInterval(pollRef.current);
     pollRef.current = window.setInterval(async () => {
@@ -121,12 +126,15 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
         type,
         title,
         detail: detail + (type === 'video' ? `\n视频类型：${videoScene}` : ''),
-        ...(isVisual ? { comfyPreset: preset, ratio } : {})
+        ...(isVisual ? { comfyPreset: preset, ratio } : {}),
+        ...(type === 'video' && renderVideo
+          ? { renderVideo: true, videoPreset: 'wan22', seconds: videoSeconds, ratio }
+          : {})
       });
       setTitle('');
       setDetail('');
-      setWaiting('已提交队列…');
-      startPolling(baseline, preset === 'flux' ? 900 : 300);
+      setWaiting(renderVideo ? '已提交队列，视频需数分钟…' : '已提交队列…');
+      startPolling(baseline, renderVideo ? 2400 : preset === 'flux' ? 900 : 300);
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -160,6 +168,16 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
       content: `## 提示词\n\n${img.prompt}\n\n## 参数\n\n- 档位：${img.preset}\n- 尺寸：${img.width}×${img.height}\n- 步数：${img.steps}\n- 种子：${img.seed}\n- 耗时：${img.elapsed}s\n`,
       image: img,
       type: 'image'
+    });
+  };
+
+  const openVideo = (v: any) => {
+    setActive({
+      id: v.id,
+      title: v.projectTitle || '生成短片',
+      content: `## 提示词\n\n${v.prompt}\n\n## 参数\n\n- 档位：${v.preset}\n- 尺寸：${v.width}×${v.height}\n- 时长：${v.frames} 帧 / ${v.seconds}s @ ${v.fps}fps\n- 步数：${v.steps}\n- 种子：${v.seed}\n- 耗时：${v.elapsed}s\n`,
+      video: v,
+      type: 'video'
     });
   };
 
@@ -294,6 +312,59 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
               </span>
             ))}
           </div>
+
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,.08)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={renderVideo}
+                onChange={(e) => setRenderVideo(e.target.checked)}
+                style={{ width: 15, height: 15 }}
+              />
+              <span style={{ fontSize: 13 }}>渲染真实短片（Wan2.2 T2V 14B）</span>
+            </label>
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.7 }}>
+              开启后先出脚本，再用 ComfyUI 渲一 mp4。14B 双专家在 12GB 显存上要换页，
+              每段约 8-20 分钟；渲染期间本地模型会被挤出显存。
+            </div>
+            {renderVideo && (
+              <div style={{ marginTop: 12 }}>
+                <div className="muted" style={{ marginBottom: 6 }}>
+                  时长
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {[2, 3, 5].map((s) => (
+                    <span
+                      key={s}
+                      className={`tag ${videoSeconds === s ? 'on' : ''}`}
+                      style={{ cursor: 'pointer', padding: '5px 12px' }}
+                      onClick={() => setVideoSeconds(s)}
+                    >
+                      {s} 秒
+                    </span>
+                  ))}
+                  <span className="muted" style={{ fontSize: 11, alignSelf: 'center' }}>
+                    16fps · 最多 81 帧
+                  </span>
+                </div>
+                <div className="muted" style={{ marginBottom: 6, marginTop: 12 }}>
+                  画幅（视频固定按最长边压到 480p）
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {['16:9', '9:16', '1:1'].map((r) => (
+                    <span
+                      key={r}
+                      className={`tag ${ratio === r ? 'on' : ''}`}
+                      style={{ cursor: 'pointer', padding: '5px 12px' }}
+                      onClick={() => setRatio(r)}
+                    >
+                      {r}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </Card>
       )}
 
@@ -385,6 +456,40 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
             </div>
           )}
 
+          {type === 'video' && videos.length > 0 && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="muted" style={{ marginBottom: 8 }}>
+                已渲染短片（{videos.length}）
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+                {videos.map((v) => (
+                  <div
+                    key={v.id}
+                    onClick={() => openVideo(v)}
+                    title={v.prompt}
+                    style={{
+                      cursor: 'pointer',
+                      borderRadius: 9,
+                      overflow: 'hidden',
+                      border: '1px solid rgba(255,255,255,.1)',
+                      background: '#000'
+                    }}
+                  >
+                    <video
+                      src={imgUrl(v.url)}
+                      muted
+                      preload="metadata"
+                      style={{ width: '100%', aspectRatio: `${v.width} / ${v.height}`, objectFit: 'cover', display: 'block' }}
+                    />
+                    <div className="muted" style={{ fontSize: 10.5, padding: '5px 7px' }}>
+                      {v.width}×{v.height} · {v.seconds}s · {v.elapsed}s
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {contents.length === 0 ? (
             <Empty text={isVisual ? '还没有成品，先出一张图' : '还没有成品'} />
           ) : (
@@ -458,6 +563,38 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
               {active.imageError && (
                 <div className="err-box" style={{ marginBottom: 12 }}>
                   出图失败：{active.imageError}
+                </div>
+              )}
+              {active.video && (
+                <div style={{ marginBottom: 14 }}>
+                  <video
+                    src={imgUrl(active.video.url)}
+                    controls
+                    loop
+                    playsInline
+                    style={{ width: '100%', borderRadius: 10, display: 'block', border: '1px solid rgba(255,255,255,.1)', background: '#000' }}
+                  />
+                  <div className="urlbar">
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {active.video.path}
+                    </span>
+                    <button className="sm ghost" onClick={() => (window as any).ma?.showItem?.(active.video.path)}>
+                      打开
+                    </button>
+                  </div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+                    {active.video.preset} · {active.video.width}×{active.video.height} · {active.video.frames} 帧 /{' '}
+                    {active.video.seconds}s @ {active.video.fps}fps · {active.video.steps} 步 · seed {active.video.seed} ·{' '}
+                    {active.video.elapsed}s · {(active.video.bytes / 1024 / 1024).toFixed(1)} MB
+                    {active.video.contention > 0 && (
+                      <span style={{ color: '#fbbf24' }}> · 显存被抢 {active.video.contention} 次</span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {active.videoError && (
+                <div className="err-box" style={{ marginBottom: 12 }}>
+                  视频渲染失败：{active.videoError}
                 </div>
               )}
               <pre className="out">{active.content}</pre>

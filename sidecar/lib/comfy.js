@@ -102,7 +102,9 @@ async function status() {
       gpu: dev.name || '',
       vramTotal: dev.vram_total || 0,
       vramFree: dev.vram_free || 0,
-      presets: Object.keys(PRESETS)
+      presets: Object.keys(PRESETS),
+      videoPresets: Object.keys(VIDEO_PRESETS),
+      videoSizes: VIDEO_SIZES
     };
   } catch (e) {
     return { online: false, base: COMFY_BASE, error: e.message };
@@ -483,6 +485,349 @@ function findImage(name) {
   return { path: p, name: safe };
 }
 
+/* ============================ 视频通路 ============================ */
+/**
+ * Wan2.2 T2V 14B fp8 双专家（high/low noise）文生视频。
+ *
+ * 12GB 显存的实际约束：
+ *   单专家 fp8 约 13.6GB，两个加起来 27GB，必然靠换页。
+ *   480p / 2-3 秒 / 20 步是这条卡上唯一能接受的档位（实测见 docs/video.md）。
+ *   frames 必须满足 (n-1) % 4 == 0，宽高必须是 16 的倍数。
+ */
+const VIDEO_DIR = path.join(store.DIRS.output, 'videos');
+fs.mkdirSync(VIDEO_DIR, { recursive: true });
+
+const VIDEO_SIZES = {
+  '16:9': [832, 480],
+  '9:16': [480, 832],
+  '1:1': [512, 512],
+  '4:3': [640, 480],
+  '3:4': [480, 640]
+};
+
+const VIDEO_PRESETS = {
+  wan22: {
+    label: 'Wan2.2 T2V 14B fp8（480p，双专家，8-16 分钟）',
+    slow: true,
+    steps: 12,
+    cfg: 3.5,
+    fps: 16,
+    build: ({ positive, negative, width, height, frames, seed, steps, shift }) => {
+      const half = Math.max(1, Math.round(steps / 2));
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors',
+            weight_dtype: 'default'
+          }
+        },
+        '2': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors',
+            weight_dtype: 'default'
+          }
+        },
+        '3': { class_type: 'ModelSamplingSD3', inputs: { model: ['1', 0], shift } },
+        '4': { class_type: 'ModelSamplingSD3', inputs: { model: ['2', 0], shift } },
+        '5': {
+          class_type: 'CLIPLoader',
+          inputs: { clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', type: 'wan' }
+        },
+        '6': { class_type: 'CLIPTextEncode', inputs: { clip: ['5', 0], text: positive } },
+        '7': { class_type: 'CLIPTextEncode', inputs: { clip: ['5', 0], text: negative } },
+        '8': {
+          class_type: 'EmptyHunyuanLatentVideo',
+          inputs: { width, height, length: frames, batch_size: 1 }
+        },
+        '9': {
+          class_type: 'KSamplerAdvanced',
+          inputs: {
+            model: ['3', 0],
+            add_noise: 'enable',
+            noise_seed: seed,
+            steps,
+            cfg: 3.5,
+            sampler_name: 'euler',
+            scheduler: 'simple',
+            positive: ['6', 0],
+            negative: ['7', 0],
+            latent_image: ['8', 0],
+            start_at_step: 0,
+            end_at_step: half,
+            return_with_leftover_noise: 'enable'
+          }
+        },
+        '10': {
+          class_type: 'KSamplerAdvanced',
+          inputs: {
+            model: ['4', 0],
+            add_noise: 'disable',
+            noise_seed: seed,
+            steps,
+            cfg: 3.5,
+            sampler_name: 'euler',
+            scheduler: 'simple',
+            positive: ['6', 0],
+            negative: ['7', 0],
+            latent_image: ['9', 0],
+            start_at_step: half,
+            end_at_step: 10000,
+            return_with_leftover_noise: 'disable'
+          }
+        },
+        '11': { class_type: 'VAELoader', inputs: { vae_name: 'wan_2.1_vae.safetensors' } },
+        '12': { class_type: 'VAEDecode', inputs: { samples: ['10', 0], vae: ['11', 0] } },
+        '13': { class_type: 'CreateVideo', inputs: { images: ['12', 0], fps: 16.0 } },
+        '14': {
+          class_type: 'SaveVideo',
+          inputs: {
+            video: ['13', 0],
+            filename_prefix: 'ma_wan',
+            format: 'mp4',
+            codec: 'h264'
+          }
+        }
+      };
+    }
+  }
+};
+
+/** 帧数对齐到 Wan 的时间压缩要求：(n-1) % 4 == 0 */
+function normalizeFrames(seconds, fps = 16, max = 81) {
+  let n = Math.round(Number(seconds || 2) * fps);
+  n = Math.min(max, Math.max(9, n));
+  const rem = (n - 1) % 4;
+  if (rem) n += 4 - rem;
+  return Math.min(max, n);
+}
+
+function normalizeVideoSize(width, height, ratio) {
+  const base = VIDEO_SIZES[ratio] || VIDEO_SIZES['16:9'];
+  let w = Number(width) || base[0];
+  let h = Number(height) || base[1];
+  w = Math.max(256, Math.round(w / 16) * 16);
+  h = Math.max(256, Math.round(h / 16) * 16);
+  // 12GB 卡的上限：总像素压到 480p 级别
+  const cap = 832 * 480;
+  if (w * h > cap) {
+    const k = Math.sqrt(cap / (w * h));
+    w = Math.max(256, Math.floor((w * k) / 16) * 16);
+    h = Math.max(256, Math.floor((h * k) / 16) * 16);
+    // 取整可能又超回去，逐级收缩长边
+    let guard = 0;
+    while (w * h > cap && guard++ < 40) {
+      if (w >= h) w -= 16;
+      else h -= 16;
+    }
+  }
+  return { width: w, height: h };
+}
+
+/** 从 history.outputs 里捞出视频文件（SaveVideo 的节点输出键不固定） */
+function extractVideo(outputs) {
+  for (const nodeOut of Object.values(outputs || {})) {
+    for (const key of Object.keys(nodeOut || {})) {
+      const arr = nodeOut[key];
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        if (item && typeof item === 'object' && typeof item.filename === 'string') {
+          if (/\.(mp4|webm|mov|mkv)$/i.test(item.filename)) return item;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 生成一段视频。走 GPU 互斥锁，进锁先卸 Ollama。
+ * @returns {{id,name,path,url,width,height,fps,frames,seconds,preset,elapsed}}
+ */
+function generateVideo(opts = {}) {
+  return gpu.withGpu('comfy', () => generateVideoInner(opts));
+}
+
+async function generateVideoInner(opts = {}) {
+  const presetKey = VIDEO_PRESETS[opts.preset] ? opts.preset : 'wan22';
+  const preset = VIDEO_PRESETS[presetKey];
+  const positive = String(opts.prompt || '').trim();
+  if (!positive) throw new Error('缺少 prompt');
+
+  const { width, height } = normalizeVideoSize(opts.width, opts.height, opts.ratio);
+  const fps = preset.fps;
+  const frames = normalizeFrames(opts.seconds, fps, opts.maxFrames || 81);
+  const seed = Number.isFinite(opts.seed) ? Number(opts.seed) : Math.floor(Math.random() * 2 ** 31);
+  const steps = Math.min(30, Math.max(4, Number(opts.steps) || preset.steps));
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+
+  onProgress(4, '腾显存（卸载 Ollama 模型）');
+  onProgress(8, `提交视频任务（${width}×${height} ${frames}帧 ${steps}步）`);
+
+  let submitted;
+  try {
+    submitted = await request('POST', '/prompt', {
+      prompt: preset.build({
+        positive,
+        negative: opts.negative || DEFAULT_NEG,
+        width,
+        height,
+        frames,
+        seed,
+        steps,
+        shift: Number(opts.shift) || 8.0
+      }),
+      client_id: store.uid('comfy')
+    });
+  } catch (e) {
+    if (/ECONNREFUSED/.test(e.message) || /超时/.test(e.message)) {
+      throw new Error('ComfyUI 未启动或不可达（默认 http://127.0.0.1:8188）');
+    }
+    throw e;
+  }
+  if (submitted.node_errors && Object.keys(submitted.node_errors).length) {
+    throw new Error(`工作流校验失败：${JSON.stringify(submitted.node_errors).slice(0, 500)}`);
+  }
+  const promptId = submitted.prompt_id;
+  if (!promptId) throw new Error(`提交失败：${JSON.stringify(submitted).slice(0, 300)}`);
+
+  const t0 = Date.now();
+  // 14B 双专家在 12GB 上会换页，10 分钟起步；给到 45 分钟避免误杀
+  const hardTimeout = Number(opts.timeout) || 45 * 60 * 1000;
+  const guard = opts.guard !== false;
+  let lastPct = 8;
+  let outputs = null;
+  let guardKicks = 0;
+
+  while (Date.now() - t0 < hardTimeout) {
+    await sleep(2500);
+
+    if (guard && Math.round((Date.now() - t0) / 2500) % 4 === 0) {
+      try {
+        const loaded = await gpu.ollamaLoaded();
+        if (loaded.length) {
+          guardKicks++;
+          onProgress(lastPct, `显存被 Ollama 抢占（${loaded.map((m) => m.name).join(',')}），已请求释放`);
+          for (const m of loaded) {
+            fetch(`${m.base}/api/generate`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ model: m.name, keep_alive: 0 }),
+              signal: AbortSignal.timeout(20000)
+            }).catch(() => {});
+          }
+        }
+      } catch {
+        /* 守护失败不影响主流程 */
+      }
+    }
+
+    let queueInfo = null;
+    try {
+      queueInfo = await request('GET', '/queue', null, 10000);
+    } catch {
+      /* 忽略 */
+    }
+    const running = (queueInfo?.queue_running || []).some((q) => String(q[1]) === promptId);
+    const pendingIdx = (queueInfo?.queue_pending || []).findIndex((q) => String(q[1]) === promptId);
+    const elapsed = (Date.now() - t0) / 1000;
+
+    if (pendingIdx >= 0) {
+      onProgress(Math.min(12, lastPct), `排队中（第 ${pendingIdx + 1} 位）`);
+    } else if (running) {
+      // 视频比图片慢一个量级：前 3 分钟主要花在加载模型，之后才推进
+      const guess = elapsed < 180 ? 12 + elapsed * 0.04 : 20 + Math.min(58, (elapsed - 180) * 0.10);
+      lastPct = Math.max(lastPct, Math.round(guess));
+      onProgress(Math.min(82, lastPct), `采样中 ${Math.round(elapsed)}s`);
+    }
+
+    let hist;
+    try {
+      hist = await request('GET', `/history/${promptId}`, null, 12000);
+    } catch {
+      continue;
+    }
+    if (hist && hist[promptId]) {
+      const entry = hist[promptId];
+      const st = entry.status || {};
+      if (st.status_str === 'error') {
+        const msg = (st.messages || [])
+          .filter((m) => Array.isArray(m) && m[0] === 'execution_error')
+          .map((m) => m[1]?.exception_message)
+          .filter(Boolean)
+          .join('; ');
+        throw new Error(`ComfyUI 视频执行失败：${msg || '未知错误'}`);
+      }
+      if (st.completed || st.status_str === 'success') {
+        outputs = entry.outputs || {};
+        break;
+      }
+    }
+  }
+
+  if (!outputs) throw new Error(`视频生成超时（${Math.round((Date.now() - t0) / 1000)}s）`);
+  const vid = extractVideo(outputs);
+  if (!vid) throw new Error('ComfyUI 返回成功但没有视频产出：' + JSON.stringify(outputs).slice(0, 300));
+
+  onProgress(88, '下载视频');
+  const qs = new URLSearchParams({
+    filename: vid.filename,
+    subfolder: vid.subfolder || '',
+    type: vid.type || 'output'
+  });
+  const buf = await download('/view?' + qs.toString(), 300000);
+  if (!buf.length) throw new Error('视频下载为空');
+
+  const id = store.uid('vid');
+  const ext = path.extname(vid.filename) || '.mp4';
+  const name = `${id}${ext}`;
+  const filePath = path.join(VIDEO_DIR, name);
+  fs.writeFileSync(filePath, buf);
+
+  const record = {
+    id,
+    name,
+    filename: vid.filename,
+    path: filePath,
+    url: `/api/videos/${name}`,
+    bytes: buf.length,
+    width,
+    height,
+    fps,
+    frames,
+    seconds: Number((frames / fps).toFixed(2)),
+    preset: presetKey,
+    prompt: positive,
+    negative: opts.negative || DEFAULT_NEG,
+    seed,
+    steps,
+    elapsed: Math.round((Date.now() - t0) / 1000),
+    contention: guardKicks,
+    taskId: opts.taskId || null,
+    projectTitle: opts.title || '',
+    createdAt: new Date().toISOString()
+  };
+
+  const list = store.read('videos', []);
+  list.push(record);
+  await store.write('videos', list.slice(-200));
+
+  onProgress(96, '视频已落盘');
+  return record;
+}
+
+function listVideos(limit = 40) {
+  return store.read('videos', []).slice(-limit).reverse();
+}
+
+function findVideo(name) {
+  const safe = path.basename(name);
+  const p = path.join(VIDEO_DIR, safe);
+  if (!fs.existsSync(p)) return null;
+  return { path: p, name: safe };
+}
+
 /** 释放 ComfyUI 占用的显存（跑别的活之前调） */
 async function freeMemory() {
   try {
@@ -512,12 +857,20 @@ async function interrupt() {
 
 module.exports = {
   generate,
+  generateVideo,
   status,
   listImages,
   findImage,
+  listVideos,
+  findVideo,
   freeMemory,
   interrupt,
   PRESETS,
+  VIDEO_PRESETS,
+  VIDEO_SIZES,
   IMAGE_DIR,
-  normalizeSize
+  VIDEO_DIR,
+  normalizeSize,
+  normalizeVideoSize,
+  normalizeFrames
 };

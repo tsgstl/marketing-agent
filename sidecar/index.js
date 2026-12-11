@@ -419,6 +419,49 @@ const server = http.createServer(async (req, res) => {
         return json(res, 500, { error: e.message });
       }
     }
+    if (p === '/api/comfy/video' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.prompt) return json(res, 400, { error: '缺少 prompt' });
+      try {
+        const vid = await comfy.generateVideo({
+          prompt: body.prompt,
+          negative: body.negative,
+          preset: body.preset,
+          ratio: body.ratio,
+          width: body.width,
+          height: body.height,
+          seconds: body.seconds,
+          frames: body.frames,
+          seed: body.seed,
+          steps: body.steps,
+          timeout: body.timeout,
+          title: body.title
+        });
+        return json(res, 200, vid);
+      } catch (e) {
+        return json(res, 500, { error: e.message });
+      }
+    }
+    if (p === '/api/videos' && method === 'GET') {
+      return json(res, 200, {
+        videos: comfy.listVideos(Number(url.searchParams.get('limit') || 40)),
+        presets: comfy.VIDEO_PRESETS,
+        sizes: comfy.VIDEO_SIZES
+      });
+    }
+    if (p.startsWith('/api/videos/') && method === 'GET') {
+      const hit = comfy.findVideo(decodeURIComponent(p.slice('/api/videos/'.length)));
+      if (!hit) return json(res, 404, { error: '视频不存在' });
+      const stat = fs.statSync(hit.path);
+      res.writeHead(200, {
+        'Content-Type': hit.name.endsWith('.webm') ? 'video/webm' : 'video/mp4',
+        'Content-Length': stat.size,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      return fs.createReadStream(hit.path).pipe(res);
+    }
     if (p === '/api/comfy/free' && method === 'POST') {
       return json(res, 200, await comfy.freeMemory());
     }

@@ -262,6 +262,61 @@ async function generateTask(type, payload, ctx) {
     }
   }
 
+  // 视频：文案/分镜出完，可选让 Wan2.2 真的渲一段短片（分钟级，需显式开启）
+  if (type === 'video' && payload.renderVideo) {
+    const ratio = payload.ratio || '16:9';
+    const seconds = Number(payload.seconds) || 3;
+    let prompt = payload.prompt || payload.videoPrompt;
+    if (!prompt) {
+      try {
+        const tr = await gw.chat({
+          modelId: payload.modelId,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '你是视频提示词工程师。把需求改写成一段英文视频生成提示词，描述主体、动作、镜头运动、光线与风格。只输出提示词本身，逗号分隔，不超过 60 词，不要解释。'
+            },
+            {
+              role: 'user',
+              content: `${payload.title}。${payload.detail || ''}\n\n分镜/脚本参考：\n${content.slice(0, 800)}`
+            }
+          ],
+          temperature: 0.5,
+          maxTokens: 220
+        });
+        prompt = String(tr.content || '')
+          .replace(/^[#*\-\s]+/gm, '')
+          .replace(/\n+/g, ' ')
+          .trim()
+          .slice(0, 900);
+      } catch {
+        prompt = `${payload.title}, ${payload.detail || ''}, cinematic, professional commercial`;
+      }
+    }
+
+    ctx.progress(60, `Wan2.2 渲染视频（${ratio} ${seconds}s）`);
+    try {
+      result.video = await comfy.generateVideo({
+        prompt,
+        negative: payload.negative,
+        preset: payload.videoPreset || 'wan22',
+        ratio,
+        seconds,
+        seed: payload.seed,
+        steps: payload.videoSteps,
+        timeout: payload.videoTimeout,
+        taskId: payload.taskId,
+        title: payload.title,
+        onProgress: (pct, msg) => ctx.progress(60 + Math.round(pct * 0.36), msg)
+      });
+      result.videoPrompt = prompt;
+    } catch (e) {
+      result.videoError = e.message;
+      result.videoPrompt = prompt;
+    }
+  }
+
   ctx.progress(98, '整理产出');
   return result;
 }
