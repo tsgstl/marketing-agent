@@ -1,12 +1,10 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "CommonJS",
-    "moduleResolution": "Node",
-    "strict": true,
-    "esModuleInterop": true,
+    "composite": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowSyntheticDefaultImports": true
   },
-  "include": ["src/main/**/*"]
+  "include": ["vite.config.ts"]
 }
