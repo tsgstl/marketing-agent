@@ -84,6 +84,38 @@ export interface PlanRecord {
   createdAt: string;
 }
 
+export interface ImageRecord {
+  id: string;
+  name: string;
+  filename: string;
+  path: string;
+  url: string;
+  bytes: number;
+  width: number;
+  height: number;
+  preset: string;
+  prompt: string;
+  negative: string;
+  seed: number;
+  steps: number;
+  elapsed: number;
+  taskId: string | null;
+  projectTitle: string;
+  createdAt: string;
+}
+
+export interface ComfyStatus {
+  online: boolean;
+  base: string;
+  version?: string;
+  python?: string;
+  gpu?: string;
+  vramTotal?: number;
+  vramFree?: number;
+  presets?: string[];
+  error?: string;
+}
+
 export const api = {
   health: () => http.get('/health').then((r) => r.data),
 
@@ -131,7 +163,24 @@ export const api = {
   sessions: () => http.get('/api/auth/sessions').then((r) => r.data.sessions),
   revoke: () => http.post('/api/auth/revoke').then((r) => r.data),
 
-  assistant: (text: string) => http.post('/api/assistant', { text }).then((r) => r.data)
+  assistant: (text: string) => http.post('/api/assistant', { text }).then((r) => r.data),
+
+  comfyStatus: () => http.get('/api/comfy/status').then((r) => r.data as ComfyStatus),
+  comfyGenerate: (payload: {
+    prompt: string;
+    negative?: string;
+    preset?: string;
+    ratio?: string;
+    width?: number;
+    height?: number;
+    seed?: number;
+    steps?: number;
+    title?: string;
+  }) => http.post('/api/comfy/generate', payload).then((r) => r.data as ImageRecord),
+  comfyFree: () => http.post('/api/comfy/free').then((r) => r.data),
+  comfyInterrupt: () => http.post('/api/comfy/interrupt').then((r) => r.data),
+  images: (limit = 60) =>
+    http.get('/api/images', { params: { limit } }).then((r) => r.data.images as ImageRecord[])
 };
 
 export default api;

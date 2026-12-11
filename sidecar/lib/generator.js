@@ -5,6 +5,7 @@
 const gw = require('./modelGateway');
 const kb = require('./kb');
 const store = require('./store');
+const comfy = require('./comfy');
 
 async function contextBlock(query, topK = 5) {
   try {
@@ -115,7 +116,8 @@ ${ctx}
   },
 
   image: {
-    system: '你是提示词工程师，为图像生成模型写出高质量提示词。',
+    system:
+      '你是提示词工程师，为图像生成模型写出高质量提示词。画面里不要出现任何文字、字母、logo 或水印——这些由后期排版叠加。',
     user: (p, ctx) => `基于企业资料，为下面需求生成图像提示词。
 
 主题：${p.title}
@@ -126,12 +128,56 @@ ${ctx}
 
 输出 Markdown：
 ## 中文画面描述
-## 英文提示词（Positive，逗号分隔，含风格/光线/镜头/分辨率关键词）
+## 英文提示词（Positive，逗号分隔，含风格/光线/镜头/分辨率关键词；明确描述画面中无任何文字与 logo）
 ## 负向提示词
 ## 建议尺寸与版本（1:1 / 3:4 / 16:9）
 ## 批量变体（3 条，改主体或场景）`
   }
 };
+
+/**
+ * 从模型输出的 Markdown 里抠出英文提示词。
+ * 优先取 "## 英文提示词" 段，其次取最长的一行逗号分隔英文短语。
+ */
+function extractEnglishPrompt(md) {
+  const lines = String(md || '').split(/\r?\n/);
+  const idx = lines.findIndex((l) => /英文提示词|Positive|positive prompt/i.test(l));
+  const candidates = [];
+
+  if (idx >= 0) {
+    for (let i = idx + 1; i < Math.min(idx + 6, lines.length); i++) {
+      const l = lines[i].trim().replace(/^[-*>\d.\s]+/, '').replace(/`/g, '');
+      if (!l) continue;
+      if (/^#/.test(l)) break;
+      if (/[a-zA-Z]{3}/.test(l)) candidates.push(l);
+    }
+  }
+
+  // 兜底：全文里英文占比最高、含逗号的一行
+  if (!candidates.length) {
+    for (const l of lines) {
+      const t = l.trim().replace(/^[-*>\d.\s]+/, '').replace(/`/g, '');
+      if (t.length < 30 || !/,/.test(t)) continue;
+      const latin = (t.match(/[a-zA-Z]/g) || []).length;
+      if (latin / t.length > 0.85) candidates.push(t);
+    }
+  }
+
+  const best = candidates.sort((a, b) => b.length - a.length)[0] || '';
+  return best.replace(/\s+/g, ' ').slice(0, 1200);
+}
+
+/** 把中文主题直接翻成英文提示词的兜底（LLM 已给过就不走这里） */
+function fallbackPrompt(payload) {
+  return [
+    payload.title,
+    payload.detail,
+    'commercial photography, studio lighting, high detail, sharp focus, 8k'
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .slice(0, 800);
+}
 
 /** 生成单个任务内容 */
 async function generateTask(type, payload, ctx) {
@@ -152,15 +198,72 @@ async function generateTask(type, payload, ctx) {
     maxTokens: 2600
   });
 
-  ctx.progress(90, '整理产出');
-
-  return {
+  const result = {
     type,
     title: payload.title,
     content,
     model,
     createdAt: new Date().toISOString()
   };
+
+  // 图片 / 海报：文案出完接着让 ComfyUI 出真图
+  if (type === 'image' || type === 'poster') {
+    const preset = payload.comfyPreset || 'zimage';
+    const ratio = payload.ratio || (type === 'poster' ? '3:4' : '1:1');
+    let prompt = payload.prompt || extractEnglishPrompt(content) || fallbackPrompt(payload);
+
+    ctx.progress(55, '解析图像提示词');
+    // 提示词过短说明模型没给英文版，补一层翻译
+    if (prompt.length < 40 || (prompt.match(/[a-zA-Z]/g) || []).length / prompt.length < 0.6) {
+      try {
+        const tr = await gw.chat({
+          modelId: payload.modelId,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '你是图像提示词工程师。把用户的中文画面需求改写成一段英文 Stable Diffusion 提示词。只输出提示词本身，逗号分隔，不要解释、不要标题、不要换行。'
+            },
+            { role: 'user', content: `${payload.title}。${payload.detail || ''}` }
+          ],
+          temperature: 0.4,
+          maxTokens: 220
+        });
+        const t = String(tr.content || '')
+          .replace(/^[#*\-\s]+/gm, '')
+          .replace(/\n+/g, ' ')
+          .trim();
+        if (t.length > 20) prompt = t.slice(0, 1200);
+      } catch {
+        /* 翻译失败就用原提示词 */
+      }
+    }
+
+    ctx.progress(62, `ComfyUI 出图（${preset} ${ratio}）`);
+    try {
+      result.image = await comfy.generate({
+        prompt,
+        negative: payload.negative,
+        preset,
+        ratio,
+        width: payload.width,
+        height: payload.height,
+        seed: payload.seed,
+        steps: payload.steps,
+        taskId: payload.taskId,
+        title: payload.title,
+        onProgress: (pct, msg) => ctx.progress(62 + Math.round(pct * 0.36), msg)
+      });
+      result.imagePrompt = prompt;
+    } catch (e) {
+      // 出图失败不毁掉文案产出，但要如实标记
+      result.imageError = e.message;
+      result.imagePrompt = prompt;
+    }
+  }
+
+  ctx.progress(98, '整理产出');
+  return result;
 }
 
 /** 生成结果入库 */

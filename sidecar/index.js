@@ -14,6 +14,8 @@ const queue = require('./lib/queue');
 const planner = require('./lib/planner');
 const generator = require('./lib/generator');
 const exporter = require('./lib/export');
+const comfy = require('./lib/comfy');
+const gpu = require('./lib/gpu');
 const ws = require('./lib/ws');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -107,11 +109,12 @@ function isLoopback(req) {
   return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 }
 
-/** 鉴权：本机放行，外部必须带 token */
-function requireAuth(req, res) {
+/** 鉴权：本机放行，外部必须带 token（header 或 ?token=，后者供 <img> 用） */
+function requireAuth(req, res, url) {
   if (isLoopback(req)) return true;
   const header = req.headers.authorization || '';
-  const token = header.replace(/^Bearer\s+/i, '') || '';
+  let token = header.replace(/^Bearer\s+/i, '') || '';
+  if (!token && url) token = url.searchParams.get('token') || '';
   if (auth.verify(token)) return true;
   json(res, 401, { error: '未授权，请先扫码连接' });
   return false;
@@ -228,7 +231,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* ---------- 以下需鉴权 ---------- */
-    if (!requireAuth(req, res)) return;
+    if (!requireAuth(req, res, url)) return;
 
     if (p === '/api/config' && method === 'GET') {
       return json(res, 200, { ...getConfig(), lan: lanIp() });
@@ -390,6 +393,71 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/outputs' && method === 'GET') {
       return json(res, 200, { outputs: exporter.listOutputs() });
+    }
+
+    /* ---- ComfyUI 图像生成 ---- */
+    if (p === '/api/comfy/status' && method === 'GET') {
+      return json(res, 200, await comfy.status());
+    }
+    if (p === '/api/comfy/generate' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.prompt) return json(res, 400, { error: '缺少 prompt' });
+      try {
+        const img = await comfy.generate({
+          prompt: body.prompt,
+          negative: body.negative,
+          preset: body.preset,
+          ratio: body.ratio,
+          width: body.width,
+          height: body.height,
+          seed: body.seed,
+          steps: body.steps,
+          title: body.title
+        });
+        return json(res, 200, img);
+      } catch (e) {
+        return json(res, 500, { error: e.message });
+      }
+    }
+    if (p === '/api/comfy/free' && method === 'POST') {
+      return json(res, 200, await comfy.freeMemory());
+    }
+    if (p === '/api/comfy/interrupt' && method === 'POST') {
+      return json(res, 200, await comfy.interrupt());
+    }
+    if (p === '/api/gpu/status' && method === 'GET') {
+      return json(res, 200, {
+        ...gpu.status(),
+        vramFree: await gpu.comfyVramFree(),
+        ollama: (await gpu.ollamaLoaded()).map((m) => m.name)
+      });
+    }
+    if (p === '/api/gpu/release' && method === 'POST') {
+      const body = await readJson(req);
+      const which = body.target || 'ollama';
+      if (which === 'comfy') return json(res, 200, await gpu.releaseComfy());
+      if (which === 'all') {
+        return json(res, 200, {
+          ollama: await gpu.releaseOllama(),
+          comfy: await gpu.releaseComfy()
+        });
+      }
+      return json(res, 200, await gpu.releaseOllama());
+    }
+    if (p === '/api/images' && method === 'GET') {
+      return json(res, 200, { images: comfy.listImages(Number(url.searchParams.get('limit') || 60)) });
+    }
+    if (p.startsWith('/api/images/') && method === 'GET') {
+      const hit = comfy.findImage(decodeURIComponent(p.slice('/api/images/'.length)));
+      if (!hit) return json(res, 404, { error: '图片不存在' });
+      const stat = fs.statSync(hit.path);
+      res.writeHead(200, {
+        'Content-Type': hit.name.endsWith('.png') ? 'image/png' : 'image/jpeg',
+        'Content-Length': stat.size,
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      return fs.createReadStream(hit.path).pipe(res);
     }
 
     /* ---- 会话 ---- */

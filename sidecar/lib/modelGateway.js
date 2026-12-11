@@ -3,6 +3,7 @@
  * 默认 BOLI 系列 = 本机 Ollama（11434 代理 / 11436 真后端），可加 DeepSeek / 自定义。
  */
 const store = require('./store');
+const gpu = require('./gpu');
 
 const DEFAULT_MODELS = [
   {
@@ -128,11 +129,20 @@ async function remove(id) {
   store.log('model', { event: 'remove', id });
 }
 
-/** 统一 chat 调用 */
+/** 统一 chat 调用（本地模型走 GPU 互斥锁，避免与 ComfyUI 抢显存） */
 async function chat({ modelId, messages, temperature = 0.7, maxTokens = 2048, signal }) {
   const m = modelId ? get(modelId) : defaultChat();
   if (!m) throw new Error('没有可用的对话模型，请先在「模型管理」中启用一个');
 
+  const run = () => chatOnce(m, { messages, temperature, maxTokens, signal });
+  return isLocal(m) ? gpu.withGpu('llm', run) : run();
+}
+
+function isLocal(m) {
+  return m.provider === 'boli' || /127\.0\.0\.1|localhost|192\.168\./.test(m.baseUrl || '');
+}
+
+async function chatOnce(m, { messages, temperature, maxTokens, signal }) {
   const url = `${m.baseUrl}/chat/completions`;
   const headers = { 'Content-Type': 'application/json' };
   if (m.apiKey) headers.Authorization = `Bearer ${m.apiKey}`;

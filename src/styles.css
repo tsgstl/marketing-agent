@@ -736,3 +736,18 @@ pre.out {
   gap: 16px;
   align-items: start;
 }
+
+/* 图片路径条（ComfyUI 出图结果） */
+.urlbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--text-dim, #9aa4b2);
+}
