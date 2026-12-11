@@ -6,11 +6,11 @@
 
 | # | PRD 要求 | 状态 | 实现位置 / 说明 |
 |---|---|---|---|
-| 1 | EXE 安装后桌面生成快捷启动图标 | 🟡 配置就绪 | `package.json` 的 `build.nsis.createDesktopShortcut=true`；需执行 `pnpm build` 产出安装包后验证 |
+| 1 | EXE 安装后桌面生成快捷启动图标 | ✅ 已验证 | `release/MarketingAgent-Setup-1.0.0.exe` 89 MB，静默安装退出码 0，桌面与开始菜单生成「智能营销智能体」快捷方式，安装目录 `%LOCALAPPDATA%\Programs\MarketingAgent`。装机版实测：网关起、页面渲染、docx 导出 9830B、`/m` 返回 200 |
 | 2 | 移动端扫码后可控制应用内全部功能 | ✅ 已验证 | `/m` 页面 + `lib/auth.js`。实测：局域网无 token 返回 401，带 token 返回 200，code 一次性 |
 | 3 | 素材可上传、解析并进入知识库 | ✅ 已验证 | `POST /api/assets/upload` → `lib/kb.js`。实测 md 文件 → 1 chunk / 1 vector / `parsed` |
 | 4 | 营销计划可自动生成执行方案 | ✅ 已验证 | `lib/planner.js`。实测生成 4 阶段 × 6 任务 = 24 任务，且 risks 主动指出资料缺失（价格体系、经销商名单） |
-| 5 | 图片/海报/图文/视频脚本/视频可生成并导出 | 🟡 部分 | 6 类生成器均已连通模型；导出 md/html/docx/pptx 实测通过，pdf 走打印版 HTML。图片与视频为**提示词/分镜产出**，不含真实像素 |
+| 5 | 图片/海报/图文/视频脚本/视频可生成并导出 | 🟡 部分 | 6 类生成器均已连通模型；导出 md/html/docx/pptx 实测通过，pdf 走打印版 HTML。**图片已接 ComfyUI 出真实像素**（Z-Image Turbo，1024² 热态 15-24s）；视频仍为分镜参数产出，不含真实像素 |
 | 6 | AI 小助手可创建、修改、执行、控制全站功能 | 🟡 部分 | `/api/assistant` 意图识别 + 自动执行 create_plan / enqueue_plan / generate；修改类意图目前只回话不落库 |
 | 7 | 模型管理页可切换 BOLI / DeepSeek / 自定义模型 | ✅ 已验证 | `lib/modelGateway.js` + `pages/Settings.tsx`，API Key 掩码回显，`/test` 实测返回延迟 |
 | 8 | 所有栏目及功能图标具备明显悬停动效 | ✅ 已实现 | `styles.css`：`.tile` 放大 1.015 + 上移 4px + 光晕；`.nav-item` 位移 + 图标 scale 1.25 + text-shadow；图标层径向光斑跟随鼠标 |
