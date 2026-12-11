@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>智能营销智能体 · 移动控制</title>
+<style>
+  :root{
+    --bg:#0b0d12;--panel:#14171f;--panel2:#1b1f29;--line:#262c3a;
+    --text:#e8ebf2;--dim:#8b93a7;--accent:#4b6bfb;--accent2:#8b5cf6;
+    --ok:#3ecf8e;--warn:#ffb020;--err:#ff5f5f;--radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  header{padding:16px;display:flex;align-items:center;gap:10px;
+    border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,13,18,.9);
+    backdrop-filter:blur(12px);z-index:9}
+  header h1{font-size:16px;margin:0;letter-spacing:.05em}
+  header .dot{width:8px;height:8px;border-radius:50%;background:var(--err);transition:.3s}
+  header .dot.on{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  main{padding:16px;padding-bottom:88px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;
+    transition:transform .2s,border-color .2s,box-shadow .2s}
+  .card:active{transform:scale(.985)}
+  .card h3{margin:0 0 10px;font-size:14px;color:var(--accent);letter-spacing:.05em}
+  input,textarea,select,button{font-family:inherit;font-size:15px}
+  input,textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);
+    color:var(--text);border-radius:10px;padding:11px 12px;outline:none;transition:border-color .2s}
+  input:focus,textarea:focus,select:focus{border-color:var(--accent)}
+  textarea{resize:vertical}
+  button{background:linear-gradient(120deg,var(--accent),var(--accent2));color:#fff;border:0;
+    border-radius:10px;padding:12px 18px;font-weight:600;width:100%;margin-top:10px;
+    transition:transform .15s,opacity .15s}
+  button:active{transform:scale(.97)}
+  button:disabled{opacity:.45}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--dim)}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  .task{display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding:10px 0;border-bottom:1px dashed var(--line);font-size:14px}
+  .task:last-child{border-bottom:0}
+  .badge{font-size:11px;padding:2px 8px;border-radius:99px;white-space:nowrap}
+  .b-queued{background:rgba(139,147,167,.18);color:#a8b0c2}
+  .b-running{background:rgba(75,107,251,.18);color:#8fa6ff}
+  .b-done{background:rgba(62,207,142,.16);color:#5fe0a8}
+  .b-failed{background:rgba(255,95,95,.16);color:#ff8a8a}
+  .bar{height:3px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:8px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .4s}
+  .muted{color:var(--dim);font-size:13px}
+  nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(20,23,31,.96);
+    border-top:1px solid var(--line);backdrop-filter:blur(12px);padding-bottom:env(safe-area-inset-bottom)}
+  nav a{flex:1;text-align:center;padding:11px 0;font-size:12px;color:var(--dim);text-decoration:none;transition:color .2s}
+  nav a.active{color:var(--accent)}
+  #login{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;
+    justify-content:center;padding:28px;z-index:20}
+  #login h2{margin:0 0 6px}
+  .hidden{display:none!important}
+  pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;color:#c8cedd;
+    background:var(--panel2);padding:12px;border-radius:10px;max-height:300px;overflow:auto}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h2>连接桌面端</h2>
+  <p class="muted">输入桌面端「移动端控制 → 扫码连接」显示的一次性代码</p>
+  <input id="code" placeholder="例如 a1b2c3d4e5f6a7b8c9" autocapitalize="off" autocorrect="off">
+  <button id="btnLogin">连接</button>
+  <p class="muted" id="loginMsg" style="margin-top:12px"></p>
+</div>
+
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>智能营销智能体</h1>
+  <span class="muted" style="margin-left:auto" id="clock"></span>
+</header>
+
+<main id="app" class="hidden">
+  <section id="tab-tasks">
+    <div class="card">
+      <h3>队列状态</h3>
+      <div class="row" style="text-align:center">
+        <div><div id="s-run" style="font-size:22px">0</div><div class="muted">执行中</div></div>
+        <div><div id="s-queue" style="font-size:22px">0</div><div class="muted">排队</div></div>
+        <div><div id="s-done" style="font-size:22px">0</div><div class="muted">完成</div></div>
+        <div><div id="s-fail" style="font-size:22px">0</div><div class="muted">失败</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>最近任务</h3>
+      <div id="taskList"><p class="muted">暂无任务</p></div>
+    </div>
+  </section>
+
+  <section id="tab-plan" class="hidden">
+    <div class="card">
+      <h3>新建营销计划</h3>
+      <textarea id="goal" rows="3" placeholder="营销目标，例如：为新型号工业风机做招商引流，两个月内收集 200 条经销商线索"></textarea>
+      <input id="industry" placeholder="行业（选填）" style="margin-top:8px">
+      <select id="channel" style="margin-top:8px">
+        <option value="抖音">抖音</option>
+        <option value="小红书">小红书</option>
+        <option value="视频号">视频号</option>
+        <option value="抖音,小红书">抖音 + 小红书</option>
+      </select>
+      <button id="btnPlan">生成执行方案</button>
+    </div>
+    <div class="card">
+      <h3>计划列表</h3>
+      <div id="planList"><p class="muted">暂无计划</p></div>
+    </div>
+  </section>
+
+  <section id="tab-gen" class="hidden">
+    <div class="card">
+      <h3>生成内容</h3>
+      <select id="genType">
+        <option value="copywriting">图文文案</option>
+        <option value="poster">海报</option>
+        <option value="script">短视频脚本</option>
+        <option value="video">视频方案</option>
+        <option value="document">介绍文档</option>
+        <option value="image">图片提示词</option>
+      </select>
+      <input id="genTitle" placeholder="主题，例如：新款静音风机卖点" style="margin-top:8px">
+      <textarea id="genDetail" rows="2" placeholder="具体要求（选填）" style="margin-top:8px"></textarea>
+      <button id="btnGen">开始生成</button>
+    </div>
+    <div class="card">
+      <h3>素材库</h3>
+      <div id="assetList"><p class="muted">加载中…</p></div>
+    </div>
+  </section>
+
+  <section id="tab-ai" class="hidden">
+    <div class="card">
+      <h3>AI 小助手</h3>
+      <textarea id="aiText" rows="3" placeholder="用自然语言下指令，例如：给厂里新到的激光切割机做个小视频脚本"></textarea>
+      <button id="btnAi">发送</button>
+      <div id="aiOut"></div>
+    </div>
+  </section>
+</main>
+
+<nav id="nav" class="hidden">
+  <a data-tab="tasks" class="active">任务</a>
+  <a data-tab="plan">计划</a>
+  <a data-tab="gen">生成</a>
+  <a data-tab="ai">助手</a>
+</nav>
+
+<script>
+(() => {
+  const qs = new URLSearchParams(location.search);
+  const KEY = 'ma_token';
+  let token = localStorage.getItem(KEY) || '';
+  let socket = null;
+
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, opts = {}) => {
+    const r = await fetch(path, {
+      ...opts,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(opts.headers || {})
+      }
+    });
+    if (r.status === 401) { logout(); throw new Error('登录已失效'); }
+    const text = await r.text();
+    try { return JSON.parse(text); } catch { return { raw: text }; }
+  };
+
+  function logout() {
+    token = '';
+    localStorage.removeItem(KEY);
+    $('app').classList.add('hidden');
+    $('nav').classList.add('hidden');
+    $('login').classList.remove('hidden');
+    $('dot').classList.remove('on');
+    if (socket) { try { socket.close(); } catch {} socket = null; }
+  }
+
+  // 扫码进入：URL 带 code 自动登录
+  async function tryAutoLogin() {
+    const code = qs.get('code');
+    if (!code) return false;
+    const r = await api('/api/auth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ code, device: navigator.userAgent.slice(0, 40) })
+    });
+    if (r.token) {
+      token = r.token;
+      localStorage.setItem(KEY, token);
+      history.replaceState({}, '', '/m');
+      return true;
+    }
+    $('loginMsg').textContent = r.error || '连接失败';
+    return false;
+  }
+
+  $('btnLogin').onclick = async () => {
+    const code = $('code').value.trim();
+    if (!code) return;
+    $('loginMsg').textContent = '连接中…';
+    const r = await api('/api/auth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ code, device: navigator.userAgent.slice(0, 40) })
+    });
+    if (r.token) {
+      token = r.token;
+      localStorage.setItem(KEY, token);
+      boot();
+    } else {
+      $('loginMsg').textContent = r.error || '代码无效';
+    }
+  };
+
+  function connectWs() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    socket = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+    socket.onopen = () => $('dot').classList.add('on');
+    socket.onclose = () => { $('dot').classList.remove('on'); setTimeout(connectWs, 3000); };
+    socket.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'task' || msg.type === 'hello') { loadTasks(); renderTasks(msg); }
+      } catch {}
+    };
+  }
+
+  const badge = (s) => {
+    const map = { queued: ['b-queued','排队'], running: ['b-running','执行中'], done: ['b-done','完成'], failed: ['b-failed','失败'], canceled: ['b-queued','已取消'] };
+    const [c, t] = map[s] || ['b-queued', s];
+    return `<span class="badge ${c}">${t}</span>`;
+  };
+
+  function renderTasks(payload) {
+    const tasks = (payload && payload.tasks) || window.__tasks || [];
+    window.__tasks = tasks;
+    const box = $('taskList');
+    if (!tasks.length) { box.innerHTML = '<p class="muted">暂无任务</p>'; return; }
+    box.innerHTML = tasks.slice(0, 20).map(t => `
+      <div class="task">
+        <div style="flex:1;min-width:0">
+          <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.title}</div>
+          <div class="muted">${t.message || ''}</div>
+          <div class="bar"><i style="width:${t.percent || 0}%"></i></div>
+        </div>
+        ${badge(t.status)}
+      </div>`).join('');
+  }
+
+  async function loadTasks() {
+    const r = await api('/api/tasks');
+    window.__tasks = r.tasks || [];
+    renderTasks({ tasks: window.__tasks });
+    const s = r.stats || {};
+    $('s-run').textContent = s.running ?? 0;
+    $('s-queue').textContent = s.queued ?? 0;
+    $('s-done').textContent = s.done ?? 0;
+    $('s-fail').textContent = s.failed ?? 0;
+  }
+
+  async function loadPlans() {
+    const r = await api('/api/plans');
+    const box = $('planList');
+    const plans = r.plans || [];
+    if (!plans.length) { box.innerHTML = '<p class="muted">暂无计划</p>'; return; }
+    box.innerHTML = plans.map(p => `
+      <div class="task">
+        <div style="flex:1;min-width:0">
+          <div>${p.title}</div>
+          <div class="muted">${(p.phases||[]).reduce((n,x)=>n+(x.tasks||[]).length,0)} 个任务 · ${p.status}</div>
+        </div>
+        <button class="ghost" style="width:auto;margin:0;padding:7px 12px" onclick="window.__run('${p.id}')">执行</button>
+      </div>`).join('');
+  }
+
+  window.__run = async (id) => {
+    await api(`/api/plans/${id}/enqueue`, { method: 'POST' });
+    switchTab('tasks');
+    loadTasks();
+  };
+
+  async function loadAssets() {
+    const r = await api('/api/assets');
+    const box = $('assetList');
+    const list = (r.assets || []).slice(-15).reverse();
+    if (!list.length) { box.innerHTML = '<p class="muted">素材库为空，请在桌面端上传</p>'; return; }
+    box.innerHTML = list.map(a => `
+      <div class="task">
+        <div style="flex:1;min-width:0">
+          <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name}</div>
+          <div class="muted">${a.kind} · ${a.chunkCount || 0} 段 · ${a.parseStatus}</div>
+        </div>
+      </div>`).join('');
+  }
+
+  $('btnPlan').onclick = async () => {
+    const goal = $('goal').value.trim();
+    if (!goal) return;
+    $('btnPlan').disabled = true;
+    $('btnPlan').textContent = '提交中…';
+    await api('/api/plans/generate', {
+      method: 'POST',
+      body: JSON.stringify({ goal, industry: $('industry').value, channels: [$('channel').value] })
+    });
+    $('btnPlan').disabled = false;
+    $('btnPlan').textContent = '生成执行方案';
+    switchTab('tasks');
+  };
+
+  $('btnGen').onclick = async () => {
+    const title = $('genTitle').value.trim();
+    if (!title) return;
+    $('btnGen').disabled = true;
+    $('btnGen').textContent = '提交中…';
+    await api('/api/generate', {
+      method: 'POST',
+      body: JSON.stringify({ type: $('genType').value, title, detail: $('genDetail').value })
+    });
+    $('btnGen').disabled = false;
+    $('btnGen').textContent = '开始生成';
+    switchTab('tasks');
+  };
+
+  $('btnAi').onclick = async () => {
+    const text = $('aiText').value.trim();
+    if (!text) return;
+    $('aiOut').innerHTML = '<p class="muted">思考中…</p>';
+    const r = await api('/api/assistant', { method: 'POST', body: JSON.stringify({ text }) });
+    $('aiOut').innerHTML = `
+      <div style="margin-top:12px">
+        <div class="muted">意图：${r.intent || 'unknown'}${r.executed ? ' · 已执行' : ''}</div>
+        <div>${(r.reply || '').replace(/</g,'&lt;')}</div>
+        ${r.taskId ? `<div class="muted">任务已入队：${r.taskId}</div>` : ''}
+      </div>`;
+    if (r.executed) switchTab('tasks');
+  };
+
+  function switchTab(name) {
+    document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+    $('tab-' + name).classList.remove('hidden');
+    document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === name));
+    if (name === 'tasks') loadTasks();
+    if (name === 'plan') loadPlans();
+    if (name === 'gen') loadAssets();
+  }
+
+  document.querySelectorAll('nav a').forEach(a => {
+    a.onclick = () => switchTab(a.dataset.tab);
+  });
+
+  setInterval(() => {
+    $('clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  }, 1000);
+
+  async function boot() {
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('nav').classList.remove('hidden');
+    try { await api('/health'); } catch {}
+    connectWs();
+    loadTasks();
+    setInterval(loadTasks, 5000);
+  }
+
+  (async () => {
+    if (!token) {
+      const ok = await tryAutoLogin().catch(() => false);
+      if (!ok) return;
+    }
+    boot();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# deps
+node_modules/
+.pnpm-store/
+
+# build
+dist/
+release/
+out/
+*.tsbuildinfo
+
+# local data & test fixtures
+_testdata/
+data/
+*.log
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# editor / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

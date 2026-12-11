@@ -1,0 +1,93 @@
+{
+  "name": "marketing-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "智能营销智能体 1.0 — 本地桌面 + 移动端远程控制 + 多模态内容生产",
+  "author": "Marketing Agent Team",
+  "license": "UNLICENSED",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n web,shell -c cyan,magenta \"pnpm dev:web\" \"pnpm dev:shell\"",
+    "dev:web": "vite",
+    "dev:shell": "wait-on tcp:5173 && electron .",
+    "dev:sidecar": "node sidecar/index.js",
+    "build:web": "tsc --noEmit && vite build",
+    "build": "pnpm build:web && electron-builder",
+    "pack": "pnpm build:web && electron-builder --dir",
+    "type-check": "tsc --noEmit",
+    "sidecar": "node sidecar/index.js"
+  },
+  "keywords": [
+    "electron",
+    "marketing",
+    "ai-agent",
+    "knowledge-base",
+    "content-generation"
+  ],
+  "dependencies": {
+    "axios": "^1.7.9",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "docx": "^9.16.2",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "pptxgenjs": "^4.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "wait-on": "^8.0.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "build": {
+    "appId": "com.marketingagent.desktop",
+    "productName": "MarketingAgent",
+    "directories": {
+      "output": "release",
+      "buildResources": "public"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "sidecar/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "sidecar",
+        "to": "sidecar"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "智能营销智能体"
+    }
+  }
+}
