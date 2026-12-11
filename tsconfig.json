@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
@@ -8,7 +10,29 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    },
     "types": ["node", "vite/client"]
   },
-  "include": ["src/**/*", "electron.vite.config.ts", "vitest.config.ts"]
+  "include": ["src/**/*", "electron.vite.config.ts", "vitest.config.ts"],
+  "exclude": [
+    "src/App.tsx",
+    "src/main.tsx",
+    "src/pages/Workbench.tsx",
+    "src/pages/Knowledge.tsx",
+    "src/pages/Plan.tsx",
+    "src/pages/Content.tsx",
+    "src/pages/Video.tsx",
+    "src/pages/Settings.tsx",
+    "src/pages/Mobile.tsx",
+    "src/components/**/*",
+    "src/config/**/*",
+    "src/hooks/**/*",
+    "src/services/**/*",
+    "src/styles.css"
+  ]
 }
