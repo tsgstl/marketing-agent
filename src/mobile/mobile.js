@@ -91,3 +91,4 @@ socket.onmessage = (event) => {
   $('status').textContent = 'EVENT · ' + message.channel
   void refresh()
 }
+

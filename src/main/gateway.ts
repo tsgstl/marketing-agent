@@ -103,7 +103,14 @@ export class Gateway {
       if (!plan) { res.status(404).json({ error: 'plan not found' }); return }
       res.json({ plan, tasks: this.store.listTasks(plan.id) })
     })
-    app.put('/api/plans/:id', (req, res) => res.json(this.store.updatePlan(req.params.id, req.body)))
+    app.put('/api/plans/:id', async (req, res) => {
+      if (req.body.generate === true) {
+        try { res.json(await this.generateMobilePlan(req.params.id)) }
+        catch (error) { res.status(500).json({ error: error instanceof Error ? error.message : String(error) }) }
+        return
+      }
+      res.json(this.store.updatePlan(req.params.id, req.body))
+    })
 
     app.get('/api/tasks', (req, res) => res.json(this.store.listTasks(req.query.planId as string | undefined)))
     app.put('/api/tasks/:id', (req, res) => res.json(this.store.updateTask(req.params.id, req.body)))
@@ -170,6 +177,20 @@ export class Gateway {
     return status
   }
 
+  private async generateMobilePlan(planId: string) {
+    const plan = this.store.getPlan(planId)
+    if (!plan) throw new Error('Plan not found')
+    this.store.updatePlan(planId, { status: 'running' })
+    const { MockModelGateway } = await import('./providers')
+    const gatewayModel = new MockModelGateway((event) => this.emit('generation', event))
+    const drafts = await gatewayModel.generatePlan(plan.goal, this.store.listMaterials())
+    this.store.createTasks(planId, drafts)
+    this.store.updatePlan(planId, { status: 'ready' })
+    const result = { planId, tasks: this.store.listTasks(planId) }
+    this.emit('plan-generated', result)
+    return result
+  }
+
   private async runMobileTask(taskId: string) {
     const { MockModelGateway } = await import('./providers')
     const gatewayModel = new MockModelGateway((event) => this.emit('generation', event))
@@ -191,6 +212,7 @@ export class Gateway {
     }
   }
 }
+
 
 
 
