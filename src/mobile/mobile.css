@@ -1,0 +1,30 @@
+:root { color-scheme: dark; --bg:#070B14; --panel:#10182B; --cyan:#34E7FF; --violet:#8B5CF6; --text:#E6F1FF; --muted:#7E8FA8; --line:rgba(132,165,210,.16); }
+* { box-sizing: border-box; }
+body { margin:0; font-family:'Segoe UI','Microsoft YaHei',sans-serif; color:var(--text); background:radial-gradient(circle at 80% 0, rgba(139,92,246,.25), transparent 35%), var(--bg); }
+header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; padding:14px 16px; background:rgba(7,11,20,.92); border-bottom:1px solid var(--line); backdrop-filter:blur(10px); }
+header b, header small { display:block; letter-spacing:.14em; }
+header small { color:var(--cyan); font-size:9px; }
+#status { color:var(--muted); font-size:11px; }
+main { padding:14px; }
+.card { padding:16px; margin-bottom:12px; border:1px solid var(--line); border-radius:14px; background:linear-gradient(145deg, rgba(16,24,43,.95), rgba(10,16,29,.92)); }
+h2 { margin:0 0 12px; font-size:17px; }
+p { color:var(--muted); font-size:12px; line-height:1.6; }
+input, textarea, select, button { width:100%; margin:6px 0; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:#0A1120; color:var(--text); outline:none; }
+textarea { min-height:80px; resize:vertical; }
+button { border-color:rgba(52,231,255,.4); background:linear-gradient(135deg,rgba(52,231,255,.2),rgba(139,92,246,.18)); color:var(--cyan); font-weight:700; }
+button:active { transform:scale(.97); box-shadow:0 0 16px rgba(52,231,255,.35); }
+nav { display:flex; gap:6px; overflow:auto; margin-bottom:12px; }
+nav button { flex:0 0 auto; width:auto; padding:8px 12px; }
+nav button.active { color:#04121a; background:var(--cyan); }
+.tab { display:none; }
+.tab.active { display:block; }
+.hidden { display:none; }
+.stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.stat-grid div { padding:14px; border-radius:10px; background:rgba(52,231,255,.06); }
+.stat-grid small, .stat-grid b { display:block; }
+.stat-grid b { margin-top:6px; color:var(--cyan); font-size:26px; }
+.list { display:flex; flex-direction:column; gap:8px; }
+.list-item { padding:10px; border:1px solid var(--line); border-radius:9px; font-size:12px; }
+.list-item b, .list-item small { display:block; }
+.list-item small { color:var(--muted); margin-top:4px; }
+pre { white-space:pre-wrap; word-break:break-all; color:#AFC3DC; font-size:11px; line-height:1.6; }
