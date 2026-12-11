@@ -16,9 +16,10 @@
     "dev:sidecar": "node sidecar/index.js",
     "build:web": "tsc --noEmit && vite build",
     "build": "pnpm build:web && electron-builder",
-    "pack": "pnpm build:web && electron-builder --dir",
+    "pack": "echo \"pnpm pack 是内置命令，打安装包请用 pnpm build；只出免安装目录请用 pnpm pack:dir\" && exit 1",
     "type-check": "tsc --noEmit",
-    "sidecar": "node sidecar/index.js"
+    "sidecar": "node sidecar/index.js",
+    "pack:dir": "pnpm build:web && electron-builder --dir"
   },
   "keywords": [
     "electron",

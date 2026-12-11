@@ -37,7 +37,7 @@ pnpm sidecar          # http://127.0.0.1:3000
 
 ```bash
 pnpm build            # release/ 下产出 NSIS 安装包
-pnpm pack             # 只出免安装目录 release/win-unpacked
+pnpm pack:dir         # 只出免安装目录 release/win-unpacked（pnpm pack 是内置命令，别直接跑）
 ```
 
 打包有四个硬性前提（`asar:false` / `ELECTRON_RUN_AS_NODE=1` / 运行时依赖放 `dependencies` / 网关先起再放窗口），

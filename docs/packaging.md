@@ -4,7 +4,7 @@
 
 ```bash
 pnpm build          # 前端构建 + NSIS 安装包
-pnpm pack           # 只生成免安装目录（release/win-unpacked）
+pnpm pack:dir       # 只生成免安装目录（release/win-unpacked）；pnpm pack 是内置打包命令，会出 tgz
 ```
 
 产物：
