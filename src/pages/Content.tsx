@@ -447,6 +447,11 @@ const Content: React.FC<Props> = ({ params, tasks }) => {
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
                     {active.image.preset} · {active.image.width}×{active.image.height} · {active.image.steps} 步 · seed{' '}
                     {active.image.seed} · {active.image.elapsed}s · {(active.image.bytes / 1024).toFixed(0)} KB
+                    {active.image.contention > 0 && (
+                      <span style={{ color: '#fbbf24' }}>
+                        {' '}· 显存被抢 {active.image.contention} 次
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

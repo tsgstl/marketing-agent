@@ -99,6 +99,7 @@ export interface ImageRecord {
   seed: number;
   steps: number;
   elapsed: number;
+  contention?: number;
   taskId: string | null;
   projectTitle: string;
   createdAt: string;
